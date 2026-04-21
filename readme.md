@@ -1,3 +1,23 @@
+# Thrust revival
+
+Revival of the game thrust published [here](https://www.lysator.liu.se/~peda/thrust/)
+
+Fixes:
+* Works with true color (original source required 8 bit colour)
+* It is possible to increase size with -3, -4, -5 options as well.
+
+![](screenshots/0.png)
+![](screenshots/1.png)
+![](screenshots/2.png)
+![](screenshots/3.png)
+![](screenshots/4.png)
+![](screenshots/5.png)
+![](screenshots/6.png)
+![](screenshots/7.png)
+![](screenshots/8.png)
+
+
+Old readme below:
 
 Thrust
 
