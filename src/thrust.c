@@ -1189,6 +1189,13 @@ main(int argc, char *argv[])
     case 'X':      /* -display */
     case 'g':      /* -geometry */
     case '2':      /* --double */
+    case '3':      /* --triple */
+    case '4':      /* --quadruple */
+    case '5':      /* --quintuple */
+    case '6':      /* --sextuple */
+    case '7':      /* --septuple */
+    case '8':      /* --octuple */
+    case 'S':      /* --scale */
       break;
     case 'e':      /* --nosoundeffects */
       play_sound=0;
@@ -1243,7 +1250,14 @@ main(int argc, char *argv[])
       }
       if(!strcmp(graphicsname(), "X11")) {
 	printf("  -m, --noshm            Do not use shared memory (slower).\n"
-	       "  -2, --double           Double the size of the window (slower).\n"
+	       "  -2, --double           Double the size of the window (2x).\n"
+	       "  -3, --triple           Triple the size of the window.\n"
+	       "  -4, --quadruple        4x window size.\n"
+	       "  -5, --quintuple        5x window size.\n"
+	       "  -6, --sextuple         6x window size.\n"
+	       "  -7, --septuple         7x window size.\n"
+	       "  -8, --octuple          8x window size.\n"
+	       "  -S, --scale=N          Scale window by N (1-8).\n"
 	       "  -display display-name  See the X man page for details.\n"
 	       "  -geometry geom-spec    See the X man page for details.\n");
       }

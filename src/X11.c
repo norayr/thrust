@@ -1,4 +1,3 @@
-
 /* Written by Peter Ekberg, peda@lysator.liu.se, after
    a long look at the source code for Koules version 1.3.
    Koules is also released under GPL with Copyrights owned
@@ -57,8 +56,96 @@ int colordepth;
 char *icondata;
 int mitshm=1;
 int double_size=0;
+static int scale_factor=1;
+
+static int use_pseudocolor = 0;
+static Visual *game_visual = NULL;
+static unsigned long pixel_lookup[256];
+static unsigned long red_mask = 0;
+static unsigned long green_mask = 0;
+static unsigned long blue_mask = 0;
+static int red_shift = 0;
+static int green_shift = 0;
+static int blue_shift = 0;
 
 #define NKEEP 250
+
+static int
+mask_shift(unsigned long mask)
+{
+  int shift = 0;
+
+  if(mask == 0)
+    return 0;
+
+  while((mask & 1UL) == 0) {
+    shift++;
+    mask >>= 1;
+  }
+
+  return shift;
+}
+
+static int
+mask_bits(unsigned long mask)
+{
+  int bits = 0;
+
+  while(mask) {
+    if(mask & 1UL)
+      bits++;
+    mask >>= 1;
+  }
+
+  return bits;
+}
+
+static unsigned long
+rgb_to_masked(ui8 value, unsigned long mask, int shift)
+{
+  unsigned long maxv;
+  unsigned long scaled;
+  int bits;
+
+  if(mask == 0)
+    return 0;
+
+  bits = mask_bits(mask);
+  if(bits <= 0)
+    return 0;
+
+  maxv = (1UL << bits) - 1UL;
+  scaled = ((unsigned long)value * maxv + 127UL) / 255UL;
+
+  return (scaled << shift) & mask;
+}
+
+static unsigned long
+rgb_to_pixel(ui8 r, ui8 g, ui8 b)
+{
+  return rgb_to_masked(r, red_mask, red_shift)
+       | rgb_to_masked(g, green_mask, green_shift)
+       | rgb_to_masked(b, blue_mask, blue_shift);
+}
+
+static void
+update_truecolor_palette(void)
+{
+  int i;
+
+  for(i=0; i<256; i++) {
+    pixel_lookup[i] = rgb_to_pixel((ui8)bin_colors[i*3+0],
+                                   (ui8)bin_colors[i*3+1],
+                                   (ui8)bin_colors[i*3+2]);
+  }
+}
+
+static void
+set_game_pixel(XImage *img, int x, int y, ui8 color)
+{
+  XPutPixel(img, x, y, use_pseudocolor ? (unsigned long)color
+                                    : pixel_lookup[(int)color]);
+}
 
 #ifdef MITSHM
 static int
@@ -97,14 +184,12 @@ signalerrorhandler(int num)
 static int
 GetShmPixmap(VScreenType *pixmap)
 {
-  if(double_size)
-    pixmap->ximage = XShmCreateImage(dp, DefaultVisual(dp, screen),
-				     colordepth, ZPixmap, NULL, &shminfo,
-				     PUSEX*2, (PUSEY + 24)*2);
-  else
-    pixmap->ximage = XShmCreateImage(dp, DefaultVisual(dp, screen),
-				     colordepth, ZPixmap, NULL, &shminfo,
-				     PUSEX, PUSEY + 24);
+  int scaled_width = PUSEX * scale_factor;
+  int scaled_height = (PUSEY + 24) * scale_factor;
+
+  pixmap->ximage = XShmCreateImage(dp, game_visual,
+                                   colordepth, ZPixmap, NULL, &shminfo,
+                                   scaled_width, scaled_height);
   if(!pixmap->ximage) {
     printf("Failed to get shared image.\n");
     return(0);
@@ -190,6 +275,13 @@ SetCustomPalette(void)
   int used_entries=0;
   int entry;
 
+  if(!use_pseudocolor) {
+    update_truecolor_palette();
+    palette_shift=0;
+    XFlush(dp);
+    return;
+  }
+
   used_first = color_lookup[0];
   if(used_first == 0xff)
     printf("Aiee, bad fadepalette call.\n");
@@ -205,7 +297,6 @@ SetCustomPalette(void)
     }
   }
   palette_shift=0;
-  /*  XQueryColors(dp, DefaultColormap (dp, screen), c, NKEEP);*/
   XStoreColors(dp, colormap, c, USED_COLORS);
   XSetWindowColormap(dp, wi, colormap);
   XFlush(dp);
@@ -216,12 +307,9 @@ CopyToScreen(void)
 {
 #ifdef MITSHM
   if(mitshm) {
-    if(double_size)
       XShmPutImage(dp, wi, whitegc, framebuffer.ximage,
-		   0, 0, 0, 0, PUSEX*2, (PUSEY + 24)*2, True);
-    else
-      XShmPutImage(dp, wi, whitegc, framebuffer.ximage,
-		   0, 0, 0, 0, PUSEX, PUSEY + 24, True);
+                 0, 0, 0, 0,
+                 PUSEX * scale_factor, (PUSEY + 24) * scale_factor, True);
   }
   else {
 #endif /* MITSHM */
@@ -251,17 +339,17 @@ create_icon(void)
     XAllocColor(dp, DefaultColormap(dp, screen), &iconcolors[i]);
   }
 
-  img = XCreateImage(dp, DefaultVisual(dp, screen), DefaultDepth(dp, screen),
-		     ZPixmap, 0, icondata, icon48_cols, icon48_rows,
-		     BitmapPad(dp), 0);
+  img = XCreateImage(dp, game_visual, colordepth,
+                     ZPixmap, 0, icondata, icon48_cols, icon48_rows,
+                     BitmapPad(dp), 0);
 
   for(y = 0; y < icon48_rows; y++)
     for(x = 0; x < icon48_cols; x++)
       XPutPixel(img, x, y,
-		iconcolors[(int)icon48_pixels[y*icon48_cols + x]].pixel);
+                iconcolors[(int)icon48_pixels[y*icon48_cols + x]].pixel);
 
   pixmap = XCreatePixmap(dp, wi, icon48_cols, icon48_rows,
-			 DefaultDepth(dp, screen));
+                         colordepth);
   XSync(dp, True);
   XPutImage(dp, pixmap, gc, img, 0, 0, 0, 0, icon48_cols, icon48_rows);
   XSync(dp, True);
@@ -274,18 +362,26 @@ clearscr(void)
 {
 #ifdef MITSHM
   if(mitshm) {
-    if(double_size)
-      memset(framebuffer.vbuff, 0, PUSEX * 2 * (PUSEY + 24) * 2);
-    else
-      memset(framebuffer.vbuff, 0, PUSEX * (PUSEY + 24));
+    if(use_pseudocolor && scale_factor == 1) {
+      memset(framebuffer.vbuff, 0, shared_len);
+    }
+    else {
+      int y;
+      int width = PUSEX * scale_factor;
+      int height = (PUSEY + 24) * scale_factor;
+
+      for(y=0; y<height; y++) {
+        int x;
+        for(x=0; x<width; x++)
+          set_game_pixel(framebuffer.ximage, x, y, 0);
+      }
+    }
   }
   else {
 #endif /* MITSHM */
-    if(double_size)
-      XFillRectangle(dp, framebuffer.pixmap, blackgc, 0, 0,
-		     PUSEX*2, (PUSEY+24)*2);
-    else
-      XFillRectangle(dp, framebuffer.pixmap, blackgc, 0, 0, PUSEX, PUSEY+24);
+    XSetForeground(dp, blackgc, use_pseudocolor ? 0 : pixel_lookup[0]);
+    XFillRectangle(dp, framebuffer.pixmap, blackgc, 0, 0,
+                   PUSEX * scale_factor, (PUSEY + 24) * scale_factor);
 #ifdef MITSHM
   }
 #endif /* MITSHM */
@@ -294,88 +390,47 @@ clearscr(void)
 
 void
 putarea(ui8 *source,
-	int x, int y, int width, int height, int bytesperline,
-	int destx, int desty)
+        int x, int y, int width, int height, int bytesperline,
+        int destx, int desty)
 {
 #ifdef MITSHM
   if(mitshm) {
-    if(double_size) {
-      int dy;
+    int dy;
+    ui8 *sptr = source + y*bytesperline + x;
+
+    for(dy=0; dy<height; dy++, sptr+=bytesperline) {
       int dx;
-      ui8 *sptr;
-      char *dptr;
-      ui8 t;
+      for(dx=0; dx<width; dx++) {
+        ui8 t = sptr[dx];
+        int sx, sy;
+        int base_x = (destx + dx) * scale_factor;
+        int base_y = (desty + dy) * scale_factor;
 
-      sptr = source + y*bytesperline + x;
-      dptr = framebuffer.vbuff + desty*4*PUSEX + destx*2;
-
-      for(dy=0;
-	  dy<height;
-	  dy++, sptr+=bytesperline-width, dptr+=4*PUSEX-2*width) {
-	for(dx=0; dx<width; dx++) {
-	  t = *(sptr++);
-	  *(dptr+2*PUSEX) = t;
-	  *(dptr++) = t;
-	  *(dptr+2*PUSEX) = t;
-	  *(dptr++) = t;;
-	}
+        for(sy=0; sy<scale_factor; sy++)
+          for(sx=0; sx<scale_factor; sx++)
+            set_game_pixel(framebuffer.ximage, base_x + sx, base_y + sy, t);
       }
-    }
-    else {
-      int dy;
-      ui8 *sptr;
-      char *dptr;
-
-      sptr = source + y*bytesperline + x;
-      dptr = framebuffer.vbuff + desty*PUSEX + destx;
-
-      for(dy=0; dy<height; dy++, sptr+=bytesperline, dptr+=PUSEX)
-	memcpy(dptr, sptr, width);
     }
   }
   else {
 #endif /* MITSHM */
-    XImage *img;
+    int dy;
+    ui8 *sptr = source + y*bytesperline + x;
 
-    if(double_size) {
-      static char *tmpdata = NULL;
-      char *dptr;
-      ui8 *sptr;
-      int dx, dy;
-
-      if(!tmpdata)
-	tmpdata = malloc(4*PUSEX*(PUSEY+24));
-
-      sptr = source + y*bytesperline + x;
-      dptr = tmpdata;
-
-      for(dy=0;
-	  dy<height;
-	  dy++, sptr+=bytesperline-width, dptr+=4*PUSEX-2*width) {
-	for(dx=0; dx<width; dx++) {
-	  *(dptr+2*PUSEX) = *(sptr);
-	  *(dptr++) = *(sptr);
-	  *(dptr+2*PUSEX) = *(sptr);
-	  *(dptr++) = *(sptr++);
-	}
+    for(dy=0; dy<height; dy++, sptr+=bytesperline) {
+      int dx;
+      for(dx=0; dx<width; dx++) {
+        int sx, sy;
+        int base_x = (destx + dx) * scale_factor;
+        int base_y = (desty + dy) * scale_factor;
+        unsigned long pixel = use_pseudocolor ? (unsigned long)sptr[dx]
+                                              : pixel_lookup[(int)sptr[dx]];
+        XSetForeground(dp, gc, pixel);
+        for(sy=0; sy<scale_factor; sy++)
+          for(sx=0; sx<scale_factor; sx++)
+            XDrawPoint(dp, framebuffer.pixmap, gc, base_x + sx, base_y + sy);
       }
-
-      img = XCreateImage(dp,
-			 DefaultVisual(dp, screen), DefaultDepth(dp, screen),
-			 ZPixmap, 0, (char *)tmpdata, width*2, height*2,
-			 BitmapPad(dp), PUSEX*2);
-      XPutImage(dp, framebuffer.pixmap, gc, img,
-		0, 0, destx*2, desty*2, width*2, height*2);
     }
-    else {
-      img = XCreateImage(dp, DefaultVisual(dp, screen), DefaultDepth(dp, screen),
-			 ZPixmap, 0, (char *)source + y*bytesperline + x,
-			 width, height, BitmapPad(dp), bytesperline);
-      XPutImage(dp, framebuffer.pixmap, gc, img,
-		0, 0, destx, desty, width, height);
-    }
-    img->data=NULL;
-    XDestroyImage(img);
 #ifdef MITSHM
   }
 #endif /* MITSHM */
@@ -386,26 +441,29 @@ putpixel(int x, int y, ui8 color)
 {
 #ifdef MITSHM
   if(mitshm) {
-    if(double_size) {
-      *(framebuffer.vbuff + (2*y  )*2*PUSEX + 2*x  ) = color;
-      *(framebuffer.vbuff + (2*y  )*2*PUSEX + 2*x+1) = color;
-      *(framebuffer.vbuff + (2*y+1)*2*PUSEX + 2*x  ) = color;
-      *(framebuffer.vbuff + (2*y+1)*2*PUSEX + 2*x+1) = color;
+    {
+      int sx, sy;
+      int base_x = x * scale_factor;
+      int base_y = y * scale_factor;
+
+      for(sy=0; sy<scale_factor; sy++)
+        for(sx=0; sx<scale_factor; sx++)
+          set_game_pixel(framebuffer.ximage, base_x + sx, base_y + sy, color);
     }
-    else
-      *(framebuffer.vbuff + y*PUSEX + x) = color;
   }
   else {
 #endif /* MITSHM */
-    XSetForeground(dp, gc, color);
-    if(double_size) {
-      XDrawPoint(dp, framebuffer.pixmap, gc, x*2  , y*2  );
-      XDrawPoint(dp, framebuffer.pixmap, gc, x*2+1, y*2  );
-      XDrawPoint(dp, framebuffer.pixmap, gc, x*2  , y*2+1);
-      XDrawPoint(dp, framebuffer.pixmap, gc, x*2+1, y*2+1);
+    XSetForeground(dp, gc, use_pseudocolor ? (unsigned long)color
+                                           : pixel_lookup[(int)color]);
+    {
+      int sx, sy;
+      int base_x = x * scale_factor;
+      int base_y = y * scale_factor;
+
+      for(sy=0; sy<scale_factor; sy++)
+        for(sx=0; sx<scale_factor; sx++)
+          XDrawPoint(dp, framebuffer.pixmap, gc, base_x + sx, base_y + sy);
     }
-    else
-      XDrawPoint(dp, framebuffer.pixmap, gc, x, y);
 #ifdef MITSHM
   }
 #endif /* MITSHM */
@@ -547,16 +605,17 @@ graphicsinit(int argc, char **argv)
   char *Xgeometry = NULL;
   int x, y, width, height, gravity, geometry;
   int optc;
+  XSetWindowAttributes attrs;
+  static struct option x11_longopts[] = {
+    OPTS,
+    X_OPTS,
+    { 0, 0, 0, 0 }
+  };
+  unsigned long attrmask;
 
   optind=0;
   do {
-    static struct option longopts[] = {
-      OPTS,
-      X_OPTS,
-      { 0, 0, 0, 0 }
-    };
-
-    optc=getopt_long_only(argc, argv, OPTC X_OPTC, longopts, (int *)0);
+    optc=getopt_long_only(argc, argv, OPTC X_OPTC "345678", x11_longopts, (int *)0);
     switch(optc) {
     case 'm':
       mitshm = 0;
@@ -569,6 +628,24 @@ graphicsinit(int argc, char **argv)
       break;
     case '2':
       double_size=1;
+      scale_factor=2;
+      break;
+    case 'S':
+      scale_factor = atoi(optarg);
+      if(scale_factor < 1)
+        scale_factor = 1;
+      if(scale_factor > 8)
+        scale_factor = 8;
+      double_size = (scale_factor == 2);
+      break;
+    case '3':
+    case '4':
+    case '5':
+    case '6':
+    case '7':
+    case '8':
+      scale_factor = optc - '0';
+      double_size = (scale_factor == 2);
       break;
     }
   } while(optc != EOF);
@@ -579,17 +656,27 @@ graphicsinit(int argc, char **argv)
   }
   XSetCloseDownMode(dp, DestroyAll);
   screen = DefaultScreen(dp);
-  if(XMatchVisualInfo(dp,
-		      DefaultScreen(dp),
-		      8,
-		      PseudoColor,
-		      &vinfo_return)
-     == False) {
-    printf("Not 8 bits per pixel PseudoColor.\n");
-    XCloseDisplay(dp);
-    return(1);
+
+  if(XMatchVisualInfo(dp, DefaultScreen(dp), 8, PseudoColor, &vinfo_return)
+     != False) {
+    use_pseudocolor = 1;
+    game_visual = vinfo_return.visual;
+    colordepth = vinfo_return.depth;
   }
-  colordepth = vinfo_return.depth;
+  else {
+    use_pseudocolor = 0;
+    game_visual = DefaultVisual(dp, screen);
+    colordepth = DefaultDepth(dp, screen);
+    red_mask = game_visual->red_mask;
+    green_mask = game_visual->green_mask;
+    blue_mask = game_visual->blue_mask;
+    red_shift = mask_shift(red_mask);
+    green_shift = mask_shift(green_mask);
+    blue_shift = mask_shift(blue_mask);
+    update_truecolor_palette();
+    printf("No 8-bit PseudoColor visual found, using %d-bit TrueColor-compatible fallback.\n",
+           colordepth);
+  }
 
 #ifdef MITSHM
   if(mitshm) {
@@ -602,12 +689,27 @@ graphicsinit(int argc, char **argv)
 #endif /* MITSHM */
     printf("Not using shared memory. The game could be very slow.\n");
 
-  if(double_size)
+  if(use_pseudocolor && game_visual != DefaultVisual(dp, screen)) {
+    attrs.colormap = XCreateColormap(dp, RootWindow(dp, screen), game_visual, AllocAll);
+    attrs.background_pixel = 0;
+    attrs.border_pixel = 0;
+    attrmask = CWColormap | CWBackPixel | CWBorderPixel;
+    colormap = attrs.colormap;
+    wi = XCreateWindow(dp, RootWindow(dp, screen),
+                       50, 50, PUSEX * scale_factor, (PUSEY + 24) * scale_factor,
+                       0, colordepth,
+                       InputOutput, game_visual, attrmask, &attrs);
+  }
+  else {
     wi = XCreateSimpleWindow(dp, RootWindow(dp, screen),
-			     50, 50, PUSEX*2, (PUSEY + 24)*2, 0, 0, 0);
-  else
-    wi = XCreateSimpleWindow(dp, RootWindow(dp, screen),
-			     50, 50, PUSEX, PUSEY + 24, 0, 0, 0);
+                             50, 50, PUSEX * scale_factor, (PUSEY + 24) * scale_factor,
+                             0, 0, 0);
+
+    if(use_pseudocolor)
+      colormap = XCreateColormap(dp, wi, game_visual, AllocAll);
+    else
+      colormap = DefaultColormap(dp, screen);
+  }
 
   whitegc = XCreateGC(dp, wi, 0, NULL);
   blackgc = XCreateGC(dp, wi, 0, NULL);
@@ -616,14 +718,6 @@ graphicsinit(int argc, char **argv)
   values.function = GXor;
   orgc = XCreateGC(dp, wi, GCFunction, &values);
   gc = XCreateGC(dp, wi, 0, NULL);
-
-  colormap = XCreateColormap(dp, wi, DefaultVisual(dp, screen), AllocAll);
-/*  if(!XAllocColorCells(dp, colormap, True, NULL, 0, pixels, USED_COLORS)) {
-    printf("Aieee.\n");
-  }
-  for(x = 0; x < USED_COLORS; ++x) {
-    printf("x=%d, pix[x]=%d\n", x, pixels[x]);
-  }*/
 
   SetCustomPalette();
   XSetWindowColormap(dp, wi, colormap);
@@ -654,21 +748,13 @@ graphicsinit(int argc, char **argv)
   classhints->res_class = title1;
 
   sizehints->flags = PSize | PMinSize | PMaxSize;
-  if(double_size) {
-    sizehints->min_width = PUSEX*2;
-    sizehints->min_height = (PUSEY + 24)*2;
-    sizehints->max_width = PUSEX*2;
-    sizehints->max_height = (PUSEY + 24)*2;
-  }
-  else {
-    sizehints->min_width = PUSEX;
-    sizehints->min_height = PUSEY + 24;
-    sizehints->max_width = PUSEX;
-    sizehints->max_height = PUSEY + 24;
-  }
+  sizehints->min_width = PUSEX * scale_factor;
+  sizehints->min_height = (PUSEY + 24) * scale_factor;
+  sizehints->max_width = PUSEX * scale_factor;
+  sizehints->max_height = (PUSEY + 24) * scale_factor;
 
   geometry = XWMGeometry(dp, screen, Xgeometry, NULL, 0, sizehints,
-			 &x, &y, &width, &height, &gravity);
+                         &x, &y, &width, &height, &gravity);
 
   if((geometry & (XValue | YValue)) == (XValue | YValue)) {
     sizehints->flags |= USPosition;
@@ -689,7 +775,7 @@ graphicsinit(int argc, char **argv)
   }
 
   XSetWMProperties(dp, wi, &windowName, &iconName,
-		   argv, argc, sizehints, wmhints, classhints);
+                   argv, argc, sizehints, wmhints, classhints);
   XFree((void *)wmhints);
   XFree((void *)classhints);
   XFree((void *)sizehints);
@@ -698,16 +784,16 @@ graphicsinit(int argc, char **argv)
   XSetWMProtocols(dp, wi, &delete_atom, 1);
 
   XSelectInput(dp, wi,
-	       ExposureMask | KeyPressMask | KeyReleaseMask
-	       | SubstructureRedirectMask | FocusChangeMask
-	       | VisibilityChangeMask);
+               ExposureMask | KeyPressMask | KeyReleaseMask
+               | SubstructureRedirectMask | FocusChangeMask
+               | VisibilityChangeMask);
 
-  XSetBackground(dp, whitegc, 0);
-  XSetForeground(dp, whitegc, 0xffffffff);
-  XSetForeground(dp, blackgc, 0);
+  XSetBackground(dp, whitegc, use_pseudocolor ? 0 : pixel_lookup[0]);
+  XSetForeground(dp, whitegc, use_pseudocolor ? 0xffffffffUL : pixel_lookup[255]);
+  XSetForeground(dp, blackgc, use_pseudocolor ? 0 : pixel_lookup[0]);
 
-  XSetBackground(dp, maskgc, 0xffffffff);
-  XSetForeground(dp, maskgc, 0);
+  XSetBackground(dp, maskgc, use_pseudocolor ? 0xffffffffUL : pixel_lookup[255]);
+  XSetForeground(dp, maskgc, use_pseudocolor ? 0 : pixel_lookup[0]);
 
 #ifdef MITSHM
   if(mitshm)
@@ -719,12 +805,9 @@ graphicsinit(int argc, char **argv)
 #else
     printf("Shared memory disabled in config.h.\n");
 #endif /* MITSHM */
-    if(double_size)
-      framebuffer.pixmap = XCreatePixmap(dp, wi, PUSEX*2, (PUSEY+24)*2,
-					 DefaultDepth(dp, screen));
-    else
-      framebuffer.pixmap = XCreatePixmap(dp, wi, PUSEX, PUSEY+24,
-					 DefaultDepth(dp, screen));
+    framebuffer.pixmap = XCreatePixmap(dp, wi,
+                                       PUSEX * scale_factor, (PUSEY + 24) * scale_factor,
+                                       colordepth);
 #ifdef MITSHM
   }
 #endif /* MITSHM */

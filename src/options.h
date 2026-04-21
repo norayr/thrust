@@ -1,4 +1,3 @@
-
 /* Written by Peter Ekberg, peda@lysator.liu.se */
 
 #ifndef OPTIONS_H
@@ -17,17 +16,24 @@
 #define GGI_OPTC "t:2"
 #define GGI_OPTS \
       { "ggitarget",      required_argument, 0, 't' }, \
-      { "double",         no_argument,       0, '2' } 
+      { "double",         no_argument,       0, '2' }
 
 #define SVGA_OPTC "s:"
 #define SVGA_OPTS \
       { "svgamode",       required_argument, 0, 's' }
 
-#define X_OPTC "mX:g:2"
+#define X_OPTC "mX:g:2S:345678"
 #define X_OPTS \
       { "noshm",          no_argument,       0, 'm' }, \
       { "display",        required_argument, 0, 'X' }, \
       { "geometry",       required_argument, 0, 'g' }, \
-      { "double",         no_argument,       0, '2' } 
+      { "double",         no_argument,       0, '2' }, \
+      { "triple",         no_argument,       0, '3' }, \
+      { "quadruple",      no_argument,       0, '4' }, \
+      { "quintuple",      no_argument,       0, '5' }, \
+      { "sextuple",       no_argument,       0, '6' }, \
+      { "septuple",       no_argument,       0, '7' }, \
+      { "octuple",        no_argument,       0, '8' }, \
+      { "scale",          required_argument, 0, 'S' }
 
 #endif /* OPTIONS_H */
