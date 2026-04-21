@@ -81,7 +81,7 @@ typedef struct {
 /* variables prefixed with S_ are static */
 /* 0 if mixer isn't initialized or init failed, 1 if mixer is good */
 static int S_mixerStatus = 0;
-	
+
 static const Sample *S_sounds = NULL; /* ptr to array of samples */
 static int S_num_sounds = 0;	      /* size of 'sounds' array above */
 static int S_fd_snddev = -1;	      /* file # for sound device once open */
@@ -134,10 +134,10 @@ dump_snd_list(void)
     printf("snd %d: len = %d \n", i, S_sounds[i].len );
   }
 }
-	
+
 /*==========================================================================*/
 int
-Snd_init(int num_snd, const Sample *sa, int frequency, 
+Snd_init(int num_snd, const Sample *sa, int frequency,
 	 int channels, const char *dev)
 {
   int result;
@@ -145,7 +145,7 @@ Snd_init(int num_snd, const Sample *sa, int frequency,
   S_num_sounds     = num_snd;
   S_sounds         = sa;	/* array of sound samples*/
   S_playback_freq  = frequency;
-  S_num_channels   = channels; 
+  S_num_channels   = channels;
   S_snddev= dev;	/* sound device, eg /dev/dsp*/
 
   if (S_sounds==NULL)
@@ -200,7 +200,7 @@ Snd_effect(int sound_num, int channel)
   if(channel<0 || channel>=S_num_channels)
     return EXIT_FAILURE;
 
-  if(S_sounds[sound_num].data != NULL) {	
+  if(S_sounds[sound_num].data != NULL) {
     write(S_fd_pipe[1], &sound_num, sizeof(sound_num));
     write(S_fd_pipe[1], &channel, sizeof(channel));
   }
@@ -246,20 +246,20 @@ Snd_init_dev(void)
 
   S_fd_snddev = open(S_snddev,O_WRONLY);
 
-  if(S_fd_snddev < 0) {	
+  if(S_fd_snddev < 0) {
     perror("cannot open sound device");
     return EXIT_FAILURE;
   }
 
   close(S_fd_snddev);
 
-  if(pipe(S_fd_pipe) < 0) {	
+  if(pipe(S_fd_pipe) < 0) {
     perror("cannot create pipe for sound control");
     return EXIT_FAILURE;
   }
 
   /* now setup 2nd process for writing the data... */
-  if((whoami = fork()) < 0) {	
+  if((whoami = fork()) < 0) {
     perror("cannot fork sound driver\n");
     return EXIT_FAILURE;
   }
@@ -285,7 +285,7 @@ Snd_init_dev(void)
       Chan_reset( chan+i );
 
     S_fd_snddev = open(S_snddev,O_WRONLY);
-    if(S_fd_snddev < 0) {	
+    if(S_fd_snddev < 0) {
       perror("Cannot open sound device");
       exit(1);
     }
@@ -402,14 +402,14 @@ Snd_init_dev(void)
 
     close(S_fd_pipe[1]);	/* close end for writing */
 
-    FD_ZERO(&dsp); 
+    FD_ZERO(&dsp);
     FD_SET(S_fd_snddev, &dsp);
 
-    FD_ZERO(&readfds); 
+    FD_ZERO(&readfds);
     FD_SET(S_fd_pipe[0], &readfds);
 
     /*  printf("soundIt library v"SOUNDIT_VERS" initialized.\n");*/
-		
+
     for(;;) {
       FD_SET(S_fd_pipe[0], &readfds);
       tval.tv_sec=0L;
@@ -464,7 +464,7 @@ Snd_init_dev(void)
 #endif
     }
 
-    Mix_dealloc( &mix );			
+    Mix_dealloc( &mix );
     /* printf("soundIt process exiting.\n");*/
     close(S_fd_pipe[0]);
     close(S_fd_pipe[1]);
@@ -507,7 +507,7 @@ Chan_assign(Channel *chan, const Sample *snd)
   chan->Vlen    = snd->len;
   chan->Vleft   = snd->len;
   chan->Vloop   = snd->loop;
-} 
+}
 
 /*==========================================================================*/
 int
@@ -543,14 +543,14 @@ Chan_copyIn_loop(Channel *chan, Mix *mix)
     chan->Vleft=chan->Vlen;
 
   if(left_mix_vsize > chan->Vleft) {
-      
+
     /* fill the rest of the sample first */
     for(i=0; i<chan->Vleft; i++)
       *p++ = (int)*chan->Vcurrent++;
 
     left_mix_vsize -= chan->Vleft;
     chan->Vleft = chan->Vlen;
-      
+
     /* loop the sample by writing it repeatedly */
     while(left_mix_vsize > chan->Vlen) {
       chan->Vcurrent=chan->Vstart;
@@ -567,8 +567,8 @@ Chan_copyIn_loop(Channel *chan, Mix *mix)
     for(i=0;i<left_mix_vsize;i++)
       *p++=(int)*chan->Vcurrent++;
 
-    chan->Vleft=chan->Vlen - left_mix_vsize;             
-  } 
+    chan->Vleft=chan->Vlen - left_mix_vsize;
+  }
   else {
 
     /* fill in all that fits, no looping to be done ! */
@@ -669,11 +669,11 @@ Mix_alloc(Mix *mix, int size)
 /*==========================================================================*/
 void
 Mix_dealloc(Mix *mix)
-{ 
+{
   if(mix->Vclippedbuf)
-    free(mix->Vclippedbuf); 
+    free(mix->Vclippedbuf);
   if(mix->Vunclipbuf)
-    free(mix->Vunclipbuf); 
+    free(mix->Vunclipbuf);
 }
 
 /*==========================================================================*/
@@ -681,7 +681,7 @@ Mix_dealloc(Mix *mix)
    Returns # of channels currently playing *any* sound
    Therefore, return 0 means to channels have a sample, therefore no
    sound is playing
-*/ 
+*/
 int
 Chan_mixAll(Mix *mix, Channel *chan)
 {
@@ -703,7 +703,7 @@ Chan_mixAll(Mix *mix, Channel *chan)
 }
 
 /*==========================================================================*/
-/* given the name of a .raw sound file, load it into the Sample struct */ 
+/* given the name of a .raw sound file, load it into the Sample struct */
 /* pointed to by 'sample'                                              */
 /* Returns -1 couldn't open/read file				       */
 /*         -2 couldn't alloc memory)                                   */
@@ -716,14 +716,14 @@ Snd_loadRawSample(const char *file, Sample *sample, int loop)
   sample->len  = 0;
   sample->loop = loop;
 
-  fp = fopen(file,"r");   
+  fp = fopen(file,"r");
 
   if(fp==NULL)
     return -1;
 
   /* get length of the file */
   sample->len = lseek(fileno(fp), 0, SEEK_END);
-   
+
   /* go back to beginning of file */
   lseek(fileno(fp), 0, SEEK_SET);
 
@@ -757,7 +757,7 @@ sound_init(const sound_t *sounds)
 {
   return Snd_init(
     SOUND_SAMPLES,
-    sounds,
+    (const Sample *)sounds,
     SAMPLE_RATE,
     SOUND_CHANNELS,
 #if defined(HAVE_LINUX_SOUND) || defined(HAVE_CYGWIN_SOUND)
