@@ -17,6 +17,21 @@ Fixes:
 ![](screenshots/8.png)
 
 
+To enjoy sound:
+
+```
+modprobe snd-pcm-oss
+modprobe snd-mixer-oss
+```
+
+After the first `modprobe` both `/dev/dsp` and `/dev/mixer` should appear.
+
+On Gentoo you can autoload these modules by editing `/etc/conf.d/modules` and adding there:
+
+```
+modules="snd-pcm-oss snd-mixer-oss"
+```
+
 Old readme below:
 
 Thrust
